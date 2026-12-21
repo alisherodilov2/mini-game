@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Lantern Wardens</title>
+<meta name="claude:search" content="Lantern Wardens is a 3D open-world action game played in the browser with keyboard and mouse. You choose one of four giant armored Wardens, tank, jetpack assault, sniper or medic, on a drowned planet with four colonies and their ships, switching between first and third person, fighting machines with guns and a greatsword and relighting great lanterns. Realistic stormy sunset look with gothic buildings, grass and dark sea. Also known as a space marine shooter or third-person shooter.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Grenze+Gotisch:wght@500;700&family=Grenze:wght@400;600&display=swap">
+<style>
+:root{color-scheme:dark;--ink:#0a1019;--bone:#efe3cb;--amber:#ffb441;--copper:#c26a3a;--sea:#5fb3a8;--red:#ff4a63}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--ink);color:var(--bone);font:400 18px/1.45 Grenze,Georgia,serif}
+canvas#c{position:fixed;inset:0;width:100%;height:100%;display:block;outline:0}
+h1,h2{font-family:"Grenze Gotisch",Grenze,serif;font-weight:700;line-height:1;margin:0}
+button,input,select{font:inherit;color:inherit}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="c" tabindex="0" aria-label="Game view"></canvas>
+
+<style>
+#hud{position:fixed;inset:0;pointer-events:none;text-shadow:0 2px 0 var(--ink),0 0 6px var(--ink)}
+#tint{position:absolute;inset:0;background:radial-gradient(ellipse at center,transparent 45%,#ff2b46cc);opacity:0}
+#sea{position:absolute;inset:0;background:linear-gradient(#1c6b7a55,#06202e99);opacity:0;transition:opacity .25s}
+#visor{position:absolute;inset:0;box-shadow:inset 0 0 170px 40px #060a10d9;opacity:0}
+#cross{position:absolute;left:50%;top:50%;width:0;height:0}
+#cross i{position:absolute;background:var(--bone);box-shadow:0 0 0 1.5px var(--ink);width:3px;height:11px;left:-1.5px}
+#hit{position:absolute;left:50%;top:50%;width:34px;height:34px;margin:-17px;opacity:0;background:linear-gradient(45deg,transparent 47%,var(--amber) 47% 53%,transparent 53%),linear-gradient(-45deg,transparent 47%,var(--amber) 47% 53%,transparent 53%);-webkit-mask:radial-gradient(circle,transparent 7px,#000 8px);mask:radial-gradient(circle,transparent 7px,#000 8px)}
+#compass{position:absolute;top:20px;left:50%;width:min(560px,56vw);height:52px;margin-left:calc(min(560px,56vw)/-2);overflow:hidden;border-bottom:3px solid var(--bone);-webkit-mask:linear-gradient(90deg,transparent,#000 15% 85%,transparent);mask:linear-gradient(90deg,transparent,#000 15% 85%,transparent)}
+#compass span{position:absolute;bottom:3px;transform:translateX(-50%);white-space:nowrap;font-size:16px;line-height:1.05;text-align:center}
+#compass .m{color:var(--amber);font-weight:600}#compass .m.lit{color:var(--sea)}
+#task{position:absolute;left:36px;top:28px;max-width:min(300px,34vw)}
+#task b{font:700 27px/1 "Grenze Gotisch",serif;display:block;margin-bottom:4px}
+#life{position:absolute;left:36px;bottom:28px;width:min(300px,30vw)}
+#life b{font:700 25px/1.1 "Grenze Gotisch",serif}#life .bar{height:9px;margin-top:6px;background:#0a1019b3;box-shadow:0 0 0 1px #efe3cb55}
+.bar i{display:block;height:100%;background:var(--bone)}#hpb{background:#c8412f!important}#fub{background:var(--amber)!important}
+.sk{display:flex;gap:10px;align-items:baseline;margin-top:7px;font-size:16px;opacity:.62}.sk.on{opacity:1}.sk kbd{font:600 15px Grenze,serif;border:1px solid currentColor;padding:0 7px 2px;border-radius:3px}.sk span:last-child{margin-left:auto;color:var(--amber)}
+#talk{position:absolute;left:calc(36px + min(300px,30vw) + 24px);right:clamp(24px,16vw,220px);bottom:9%;max-width:680px;padding:16px 24px 18px;background:#0a1019e0;border-top:2px solid var(--amber);font-size:20px}#talk b{color:var(--amber);font-weight:600}#talk p{margin:4px 0 8px}#talk small{font-size:15px;opacity:.8}
+#darkv{position:absolute;inset:0;box-shadow:inset 0 0 160px 50px #0c2a26;background:#0f3a3530;opacity:0;transition:opacity .3s}#scope{position:absolute;inset:0;opacity:0;background:radial-gradient(circle at center,transparent 30vh,#05080c 30.4vh)}#scope::before,#scope::after{content:"";position:absolute;background:#0a1019cc}#scope::before{left:50%;top:20%;bottom:20%;width:1px}#scope::after{top:50%;left:calc(50% - 30vh);width:60vh;height:1px}
+#compass .m.col{color:#8fe0cd;font-weight:400}
+#gun{position:absolute;right:38px;bottom:28px;text-align:right}
+#gun b{font:700 54px/.9 "Grenze Gotisch",serif}
+#gun small{display:block;font-size:17px}
+#boss{position:absolute;bottom:34px;left:50%;width:min(440px,40vw);transform:translateX(-50%);text-align:center;font:700 25px/1.2 "Grenze Gotisch",serif}
+#boss div{height:16px;border:3px solid var(--ink);background:#26313c;border-radius:9px;overflow:hidden}
+#boss i{display:block;height:100%;background:var(--red)}
+#say{position:absolute;left:50%;bottom:23%;transform:translateX(-50%);font-size:21px;text-align:center;width:min(560px,80vw)}
+#say kbd{font:600 17px Grenze,serif;background:var(--bone);color:var(--ink);padding:1px 10px 3px;border-radius:6px;text-shadow:none}
+#hold{height:8px;width:180px;margin:8px auto 0;border:2px solid var(--ink);border-radius:6px;background:#26313c;overflow:hidden}
+#hold i{display:block;height:100%;width:0;background:var(--amber)}
+body.cut #hud>:not(#talk){visibility:hidden}body.cut #hud::before,body.cut #hud::after{content:'';position:absolute;left:0;right:0;height:11vh;background:#000;z-index:1}body.cut #hud::before{top:0}body.cut #hud::after{bottom:0}body.cut #talk{z-index:2;left:50%;right:auto;transform:translateX(-50%);width:min(720px,80vw);bottom:13vh;text-align:center}
+#shipw{position:absolute;left:50%;bottom:26px;transform:translateX(-50%);padding:7px 18px;background:#0a1019c0;border-top:2px solid var(--amber);font-size:16px;white-space:pre}#shipw kbd{font:600 15px Grenze,serif;border:1px solid currentColor;padding:0 7px 2px;border-radius:5px;margin-right:4px}
+#ban{position:absolute;left:0;right:0;top:25%;text-align:center;opacity:0;transition:opacity .5s}
+#ban h2{font-size:clamp(38px,6vw,72px)}#ban p{margin:6px 0 0;font-size:21px}
+#fps{position:absolute;right:24px;top:18px;font-size:15px}
+#build{position:absolute;left:50%;top:84px;transform:translateX(-50%);width:min(760px,52vw);padding:10px 18px 12px;background:#0a1019d9;border-bottom:2px solid var(--amber);text-align:center}#build b{font:700 24px/1 "Grenze Gotisch",serif;margin-right:10px}#build #bs{color:var(--amber)}#bl{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 16px;margin:8px 0 4px;font-size:17px}#bl span{opacity:.6}#bl span.on{opacity:1;color:var(--amber)}#bl kbd{font:600 14px Grenze,serif;border:1px solid currentColor;padding:0 6px 1px;border-radius:3px}#bl em{font-style:normal;opacity:.75}#build small{display:block;font-size:15px;opacity:.8}#bh{display:block;font-size:17px;margin-bottom:2px;color:#9ff0b4}#bh.bad{color:#ff8a8a}#bh.poor{color:var(--amber)}#bl span.poor em{color:#ff8a8a;opacity:1}
+</style>
+<div id="hud" hidden>
+  <div id="sea"></div><div id="visor"></div><div id="tint"></div><div id="darkv"></div><div id="scope"></div>
+  <div id="cross"><i id="x0"></i><i id="x1"></i><i id="x2"></i><i id="x3"></i></div><div id="hit"></div>
+  <div id="compass"></div>
+  <div id="task"><b id="tk"></b><span id="td"></span></div>
+  <div id="life"><b id="cls"></b><div class="bar"><i id="arb"></i></div><div class="bar"><i id="hpb"></i></div><div class="bar" id="fuel" hidden><i id="fub"></i></div>
+    <div class="sk" id="abk"><kbd>X</kbd><span id="abn"></span><span id="abt"></span></div><div class="sk on" id="hk"><kbd>H</kbd><span id="hkn"></span></div><div class="sk" id="shk"><kbd>G</kbd><span id="shn"></span><span id="sht"></span></div><div class="sk on"><span id="scr"></span></div></div>
+  <div id="talk" hidden><b id="talkn"></b><p id="talkt"></p><div id="talko"></div><small id="talkp"></small></div>
+  <div id="gun"><b id="am"></b><small id="gn"></small><div id="wrow"><span></span><span></span><span></span></div></div>
+  <div id="shipw" hidden></div><div id="boss" hidden><span id="bossn"></span><div><i></i></div></div>
+  <div id="build" hidden><b>Build</b><span id="bs"></span><div id="bl"></div><span id="bh"></span><small>1 to 5 or wheel: choose. R: turn. Left button: build. E on your building: take it down for half the scrap. B: close</small></div>
+  <div id="say"></div><div id="ban"><h2></h2><p></p></div><div id="fps" hidden></div>
+</div>
+
+<style>
+.panel{position:fixed;inset:0;display:flex;flex-direction:column;justify-content:center;padding:clamp(20px,6vw,90px);background:linear-gradient(90deg,#0a1019f2 0,#0a1019c9 34%,transparent 66%);overflow:auto}
+.panel h1{font-size:clamp(54px,8.4vw,118px);line-height:.82;text-shadow:0 5px 0 var(--ink)}
+.panel h2{font-size:clamp(40px,5vw,64px)}
+.panel p{max-width:31ch;font-size:21px;margin:18px 0 22px}
+.menu{display:flex;flex-direction:column;align-items:flex-start;gap:10px}
+.menu button{min-height:48px;padding:6px 26px 9px;font-size:23px;font-weight:600;background:#17222e;border:3px solid var(--bone);border-radius:5px;cursor:pointer}
+.menu button.go{background:var(--amber);color:var(--ink);border-color:var(--amber)}
+.menu button:hover,.menu button:focus-visible{background:var(--bone);color:var(--ink);outline:0}
+.keys{display:grid;grid-template-columns:auto 1fr;gap:3px 18px;margin:22px 0 0;font-size:18px;max-width:440px}
+.keys dt{color:var(--amber);font-weight:600}.keys dd{margin:0}
+.set{display:grid;grid-template-columns:150px 200px;gap:8px 16px;align-items:center;margin:20px 0}
+.set input[type=range]{accent-color:var(--amber);height:32px}.set select{background:#17222e;border:2px solid var(--bone);min-height:40px;border-radius:5px;padding:2px 8px}
+#map{position:fixed;inset:0;display:grid;place-items:center;background:#0a1019d9}
+#map canvas{width:min(84vh,90vw);height:min(84vh,90vw);border:5px solid var(--bone);border-radius:50%}
+#touch{color:var(--amber)}
+@media(max-width:700px){.panel{background:#0a1019cc}.keys{font-size:16px}}
+@media(max-height:640px){.panel{justify-content:flex-start}.panel p{margin:10px 0 14px}.keys{margin-top:12px;font-size:16px}}
+</style>
+<div class="panel" id="title">
+  <h1>Lantern<br>Wardens</h1>
+  <p id="intro">The sea took the world. The machines took the rest. Relight the four great lanterns.</p>
+  <div class="menu"><button class="go" id="start" disabled>Raising the city…</button><button id="again" hidden>Start over</button></div>
+  <dl class="keys"><dt>W A S D</dt><dd>Walk, Shift to sprint</dd><dt>Mouse</dt><dd>Look, left fires, right aims</dd><dt>V</dt><dd>First or third person</dd><dt>Space, Q</dt><dd>Jump, dodge. Tap Space twice to fly</dd><dt>1, 2, 3</dt><dd>Main gun, harpoon, blade (right button blocks)</dd><dt>R, F, E</dt><dd>Reload, quick slash, relight or talk</dd><dt>X, G, H</dt><dd>Special power, ship strike, pilot your ship</dd><dt>T</dt><dd>Command your fleet</dd><dt>K</dt><dd>Command view: give your squad, war-walkers and fleet orders</dd><dt>Z, J</dt><dd>Royal blast (breaks hills), drive a war-walker</dd><dt>B</dt><dd>Build walls, towers and forges on land you hold</dd><dt>M, Esc</dt><dd>Star map, wars and army, pause</dd></dl>
+  <p id="touch" hidden>This game needs a keyboard and mouse. Please open it on a computer.</p>
+</div>
+<style>
+#pick{background:linear-gradient(90deg,#0a1019f0 0,#0a1019c0 34%,transparent 58%)}#pick .in{width:min(480px,42vw)}
+#tabs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:16px}#tabs button{min-height:44px;padding:2px 15px 5px;font-size:19px;background:#0a101999;border:1px solid #efe3cb66;cursor:pointer}#tabs button[aria-pressed=true]{background:var(--bone);color:var(--ink)}#tabs button:focus-visible{outline:2px solid var(--amber)}
+#pick h2{font-size:clamp(46px,6vw,82px)}#pr{font-size:20px;color:var(--amber);margin:2px 0 10px}#ps{font-size:18px;max-width:none;margin:0 0 12px}#pl{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;margin:0 0 14px;font-size:17px}#pl dt{color:var(--amber);max-width:9em}#pl dd{margin:0}
+.st{display:grid;grid-template-columns:70px 1fr;gap:4px 12px;align-items:center;margin-bottom:18px;font-size:16px}.st .bar{height:7px;background:#efe3cb2e}
+@media(max-width:860px){#pick .in{width:100%}#pick{justify-content:flex-end;background:linear-gradient(transparent 20%,#0a1019f5 50%)}#ps{display:none}}@media(max-height:760px){#pick{padding-block:18px;justify-content:center}#ps{font-size:16px;line-height:1.35}#pl{font-size:15.5px}#pick h2{font-size:52px}}
+</style>
+<div class="panel" id="pick" hidden><div class="in"><div id="tabs" role="group" aria-label="Warden types"></div><h2 id="pn"></h2><p id="pr"></p><p id="ps"></p><dl id="pl"></dl>
+  <div class="st"><span>Armor</span><div class="bar"><i id="b0"></i></div><span>Speed</span><div class="bar"><i id="b1"></i></div><span>Damage</span><div class="bar"><i id="b2"></i></div></div>
+  <div class="menu"><button class="go" id="goto"></button><button id="goopen">Open world and wars</button></div></div></div>
+<div class="panel" id="pause" hidden>
+  <h2>Paused</h2>
+  <div class="set"><label for="sens">Mouse speed</label><input id="sens" type="range" min="0.3" max="2.5" step="0.1" value="1">
+  <label for="vol">Sound</label><input id="vol" type="range" min="0" max="1" step="0.05" value="0.6">
+  <label for="qual">Graphics</label><select id="qual"><option value="0">Fast</option><option value="1">Balanced</option><option value="2" selected>Best</option></select>
+  <label for="inv">Invert look</label><input id="inv" type="checkbox" style="width:24px;height:24px">
+  <label for="sf">Show speed (fps)</label><input id="sf" type="checkbox" style="width:24px;height:24px">
+  <label for="vo">Voices</label><input id="vo" type="checkbox" style="width:24px;height:24px">
+  <label for="inf">Endless scrap</label><input id="inf" type="checkbox" style="width:24px;height:24px"></div>
+  <div class="menu"><button class="go" id="resume">Continue</button><button id="unstuck">Return to last lantern</button><button id="switch">Change Warden</button></div>
+</div>
+<div class="panel" id="won" hidden>
+  <h2 id="wh"></h2><p id="wt"></p>
+  <div class="menu"><button class="go" id="stay">Keep exploring</button><button id="redo">Play again</button></div>
+</div>
+<style>#map{grid-template-columns:auto minmax(320px,520px);gap:34px;justify-content:center;padding:16px}#war h2{font-size:42px;margin-bottom:12px}#warl div{display:grid;grid-template-columns:1fr auto;gap:0 14px;padding:9px 0;border-bottom:1px solid #efe3cb33;align-items:center}#warl small{grid-row:2;font-size:15px;color:var(--amber)}#warl button,#mapx{min-height:44px;padding:4px 14px 6px;background:#17222e;border:1px solid var(--bone);cursor:pointer;font-size:17px}#warl button:hover:enabled,#mapx:hover{background:var(--bone);color:var(--ink)}#warl button:disabled{opacity:.4;cursor:default}#mapx{margin-top:16px}#wrow{margin-top:8px;font-size:16px}#wrow span{display:block;opacity:.6;white-space:pre}#wrow .on{opacity:1;color:var(--amber)}#war{max-height:94vh;overflow:auto}#warl h3{font:700 27px/1.1 "Grenze Gotisch",serif;margin:18px 0 4px}#warl div{grid-template-columns:1fr auto}#warl nav{grid-row:1/3;grid-column:2;display:flex;gap:6px}#fade{position:fixed;inset:0;background:#05080c;opacity:0;pointer-events:none}#talko p{margin:8px 0;font-size:19px}#talko kbd{font:600 17px Grenze,serif;background:var(--amber);color:var(--ink);padding:1px 10px 3px;margin-right:8px}#pick .menu{flex-direction:row;flex-wrap:wrap}@media(max-width:900px){#map{grid-template-columns:1fr;overflow:auto}#map canvas{width:60vw;height:60vw}}</style>
+<div id="fade"></div><div id="map" hidden><canvas width="900" height="900"></canvas><div id="war"><h2>Star map</h2><div id="warl"></div><button id="mapx">Back to the game</button></div></div>
+
+<script type="importmap">{"imports":{"three":"./lib/three.module.min.js","three/addons/":"./lib/jsm/"}}</script>
+<script type="module" src="js/main.js"></script>
+<script>addEventListener('error',e=>{const b=document.getElementById('start');if(b&&b.disabled)b.textContent='Could not load. Please refresh.'},true)</script>
+</body>
+</html>

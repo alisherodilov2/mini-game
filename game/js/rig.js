@@ -1,0 +1,111 @@
+// Loads the sculpted parts and moves them: walking, aiming, sword work, flying, cloth, machine legs.
+import * as T from 'three';
+import {Kit,C,inst,metal,cloth,clamp,mix,damp} from './kit.js';
+import {ORDERS} from './orders.js';
+import {PAL,tidegate,use} from './models.js';
+import {LOOKS,FIENDS,fallenLook} from './kingdoms.js';
+const LAYER=[2,2,2,2,5,4,4,4,2,12,5],KEYS=['steel','lite','dark','trim','bone','suit','leather','cloth','iron','glow'];
+const PAINT={
+ bulwark:{steel:'#6f7680',lite:'#868d97',dark:'#434851',trim:'#a58a58',bone:'#c8bc9d',suit:'#1d1b1b',leather:'#3a271c',cloth:'#5c121a',iron:'#34373c',glow:'#ff7a1e'},
+ breaker:{steel:'#a03a24',lite:'#b84a2e',dark:'#4a4643',trim:'#cfc6b2',bone:'#cfc6b2',suit:'#211c1b',leather:'#452a1d',cloth:'#7b2015',iron:'#3b3733',glow:'#ff7226'},
+ shade:{steel:'#3b4249',lite:'#4b545d',dark:'#262b30',trim:'#6b6655',bone:'#6a7064',suit:'#171918',leather:'#2c2822',cloth:'#2c312b',iron:'#1b1e21',glow:'#a9e6d2'},
+ mender:{steel:'#cfc5ae',lite:'#ddd4c0',dark:'#75624a',trim:'#c0924a',bone:'#d8b877',suit:'#2a2622',leather:'#543a26',cloth:'#7d5a2c',iron:'#4a4238',glow:'#ffb648'},
+ machines:{steel:'#7a4a34',lite:'#8f5a3c',dark:'#3d3a3a',trim:'#8c6a42',bone:'#b9ab8f',suit:'#222',leather:'#2b2420',cloth:'#333',iron:'#4a4c50',glow:'#ff2a3c'}};
+const PARTS={};
+const RAW={};
+function bake(t,name,paint,skin,only){const B=RAW[t],hl=new DataView(B).getUint32(0,true),hd=JSON.parse(new TextDecoder().decode(new Uint8Array(B,4,hl))),o=4+hl;
+  const cols=KEYS.map(k=>new T.Color(paint[k]));cols.push(new T.Color(skin||'#b98363'));
+  for(const p of hd){if(only&&!only.test(p.n))continue;const q=new Uint16Array(B,o+p.p,p.v*4),nn=new Int8Array(B,o+p.r,p.v*4),a=new Uint8Array(B,o+p.a,p.v*4),ps=new Float32Array(p.v*3),ns=new Int8Array(p.v*4),cs=new Float32Array(p.v*3),mt=new Float32Array(p.v),aw=new Uint8Array(p.v*2),k=p.s/65535;
+    for(let i=0;i<p.v;i++){for(let j=0;j<3;j++)ps[i*3+j]=q[i*4+j]*k+p.lo[j];const m=a[i*4],c=cols[m];cs[i*3]=c.r;cs[i*3+1]=c.g;cs[i*3+2]=c.b;mt[i]=t=='mender'&&m<2?5:t=='breaker'&&m==4?5:LAYER[m];aw[i*2]=a[i*4+1];aw[i*2+1]=a[i*4+2]}ns.set(nn);
+    const mk=mir=>{const g=new T.BufferGeometry(),P=mir?ps.slice():ps,N=mir?ns.slice():ns;let ix=p.w?new Uint32Array(B.slice(o+p.x,o+p.x+p.i*4)):new Uint16Array(B.slice(o+p.x,o+p.x+p.i*2));if(mir){for(let i=0;i<p.v;i++){P[i*3]*=-1;N[i*4]=-N[i*4]}ix=ix.slice();for(let i=0;i<ix.length;i+=3){const s=ix[i];ix[i]=ix[i+1];ix[i+1]=s}}
+      g.setAttribute('position',new T.BufferAttribute(P,3));g.setAttribute('normal',new T.BufferAttribute(N,4,true));g.setAttribute('color',new T.BufferAttribute(cs,3));g.setAttribute('mt',new T.BufferAttribute(mt,1));g.setAttribute('aw',new T.BufferAttribute(aw,2,true));g.setIndex(new T.BufferAttribute(ix,1));g.computeBoundingSphere();return g};
+    const nm=name==t?p.n:p.n.replace(/^[a-z]+/,name);PARTS[nm]=mk(false);if(/thigh|shin|foot|upper|fore|hand/.test(p.n))PARTS[nm+'.L']=mk(true)}}
+export async function loadParts(tick){let n=0;const files=Object.keys(PAINT);await Promise.all(files.map(async t=>{const r=await fetch(`mesh-${t}.json`);if(!r.ok)throw Error('mesh '+t);const raw=atob((await r.json()).data),by=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)by[i]=raw.charCodeAt(i);RAW[t]=by.buffer;tick?.(++n/5)}));
+  for(const t of files)bake(t,t,PAINT[t]);for(const k in LOOKS)bake(LOOKS[k].base,k,LOOKS[k].paint,LOOKS[k].skin);for(const k in FIENDS)bake('machines',k,FIENDS[k].paint,null,/^demon\./)}
+// an order that has fallen to the warp wears its own armor, blackened
+export function fallen(base){const n='fallen_'+base;if(!LOOKS[n]){LOOKS[n]=fallenLook(base);bake(base,n,LOOKS[n].paint,LOOKS[n].skin)}return n}
+const part=n=>{const m=new T.Mesh(PARTS[n],metal);m.castShadow=m.receiveShadow=true;const g=new T.Group();g.add(m);g.body=m;return g};
+const X=new T.Vector3(),Y=new T.Vector3(),Z=new T.Vector3(),D=new T.Vector3(),PO=new T.Vector3(),M4=new T.Matrix4(),KN=new T.Vector3(),v3=(a=0,b=0,c=0)=>new T.Vector3(a,b,c),Q1=new T.Quaternion(),Q2=new T.Quaternion(),DN=v3(0,-1,0);
+// point a part's -Y axis along dir, with its front (-Z) facing `front`
+function aim(o,dir,front){Y.copy(dir).negate().normalize();Z.copy(front).negate();Z.addScaledVector(Y,-Z.dot(Y));if(Z.lengthSq()<1e-6)Z.set(0,0,1);Z.normalize();X.crossVectors(Y,Z);o.quaternion.setFromRotationMatrix(M4.makeBasis(X,Y,Z))}
+// two-bone reach: a at root, b at joint; the joint bends toward pole
+function reach(a,b,root,tip,L1,L2,pole,front){D.subVectors(tip,root);let d=D.length();const mx=(L1+L2)*.998;if(d>mx){D.multiplyScalar(mx/d);d=mx}if(d<.08)d=.08;const c=clamp((L1*L1+d*d-L2*L2)/(2*L1*d),-1,1),s=Math.sqrt(1-c*c);D.normalize();PO.copy(pole).addScaledVector(D,-pole.dot(D)).normalize();KN.copy(D).multiplyScalar(c*L1).addScaledVector(PO,s*L1).add(root);
+  a.position.copy(root);aim(a,X.subVectors(KN,root).clone(),front);b.position.copy(KN);const e=v3().copy(root).addScaledVector(D,d);aim(b,e.clone().sub(KN),front);return e}
+class Cloth{ // a hanging sheet solved as linked points in world space
+  constructor(scene,anchor,scale,col,len=1.15,w0=.25,w1=.5){this.a=anchor;this.s=scale;const W=this.W=13,H=this.H=16;this.p=[];this.o=[];this.r=[];this.len=len;for(let j=0;j<H;j++)for(let i=0;i<W;i++){const v=j/(H-1),u=i/(W-1)*2-1,x=u*mix(w0,w1,v**.8);this.r.push(v3(x,.5-v*len,.31+v*.12-u*u*.12*(1-v*.5)));this.p.push(v3());this.o.push(v3())}
+    const g=this.g=new T.BufferGeometry(),n=W*H,c=new T.Color(col),cs=new Float32Array(n*3),ix=[];for(let i=0;i<n;i++)cs.set([c.r,c.g,c.b],i*3);for(let j=0;j<H-1;j++)for(let i=0;i<W-1;i++){const k=j*W+i;if(j>H-4&&((i*7+j*3)%11)<(j-H+5))continue;ix.push(k,k+W,k+1,k+1,k+W,k+W+1)}
+    g.setAttribute('position',new T.BufferAttribute(new Float32Array(n*3),3));g.setAttribute('rest',new T.BufferAttribute(new Float32Array(this.r.flatMap(q=>[q.x,q.y,q.z])),3));g.setAttribute('color',new T.BufferAttribute(cs,3));g.setAttribute('mt',new T.BufferAttribute(new Float32Array(n).fill(4),1));g.setAttribute('aw',new T.BufferAttribute(new Float32Array(n*2).map((_,i)=>i%2?0:.92),2));g.setIndex(ix);g.computeVertexNormals();
+    this.m=new T.Mesh(g,cloth);this.m.frustumCulled=false;this.m.castShadow=this.m.receiveShadow=true;scene.add(this.m);this.fresh=true}
+  step(dt,t,wind=1){const{W,H,p,o,r,s}=this,A=this.a;A.updateWorldMatrix(true,false);if(this.fresh||p[0].distanceToSquared(Y.copy(r[0]).applyMatrix4(A.matrixWorld))>9){this.fresh=false;for(let i=0;i<p.length;i++){p[i].copy(r[i]).applyMatrix4(A.matrixWorld);o[i].copy(p[i])}}
+    dt=Math.min(dt,.033);const col=[[0,.34,.17,.2],[0,.12,.12,.19],[0,-.12,.05,.23],[0,-.42,.03,.23],[0,-.72,.03,.2]].map(q=>[v3(q[0],q[1],q[2]).applyMatrix4(A.matrixWorld),q[3]*s]);
+    for(let n=0;n<2;n++){const h=dt/2;for(let i=W;i<p.length;i++){const v=(i/W|0)/(H-1),q=p[i],l=o[i];const gx=Math.sin(t*1.3+q.x*.6+q.z*.4+v*3)*1.7*wind+.9*wind,gz=Math.sin(t*1.7+q.x*.5+i%W*.35)*1.4*wind;const vx=(q.x-l.x)*.985,vy=(q.y-l.y)*.985,vz=(q.z-l.z)*.985;l.copy(q);q.x+=vx+gx*h*h*v*3;q.y+=vy-15*h*h;q.z+=vz+gz*h*h*v*3}
+      for(let i=0;i<W;i++){p[i].copy(r[i]).applyMatrix4(A.matrixWorld)}
+      const link=(a,b,k)=>{const L=r[a].distanceTo(r[b])*s;D.subVectors(p[b],p[a]);const d=D.length()||1e-6,e=(d-L)/d*.5*k;if(a>=W){p[a].addScaledVector(D,e);p[b].addScaledVector(D,-e)}else if(b>=W)p[b].addScaledVector(D,-e*2)};
+      for(let k=0;k<5;k++){for(let j=0;j<H;j++)for(let i=0;i<W;i++){const c=j*W+i;if(j<H-1)link(c,c+W,1);if(i<W-1&&j)link(c,c+1,1);if(j<H-2)link(c,c+2*W,.35);if(i<W-1&&j<H-1)link(c,c+W+1,.4)}for(let i=W;i<p.length;i++)for(const[c,R]of col){D.subVectors(p[i],c);const d=D.length();if(d<R)p[i].addScaledVector(D,R/d-1)}}}
+    const P=this.g.attributes.position.array;for(let i=0;i<p.length;i++){P[i*3]=p[i].x;P[i*3+1]=p[i].y;P[i*3+2]=p[i].z}this.g.attributes.position.needsUpdate=true;this.g.computeVertexNormals()}}
+const L1=.47,L2=.47,A1=.31,A2=.3,AN=.135;
+const KC={};
+export function warden(type,scene,plain){let kn=0;const LK=LOOKS[type],base=LK?LK.base:type,sk=LK?.skin;use(base);const BU=base=='bulwark',b={bulwark:1.24,breaker:1.12,shade:.98,mender:1.16}[base],S={bulwark:1.24,breaker:1.17,shade:1.13,mender:1.18}[base]*(LK?LK.k:1),WD=LK?LK.w:1,root=new T.Group(),tilt=new T.Group(),in_=new T.Group();root.add(tilt);tilt.position.y=1.25*S;in_.position.y=-1.25;tilt.scale.set(S*WD,S,S*WD);tilt.add(in_);
+  const g={root,type,S},P={};for(const n of['torso','pelvis','head','thigh','shin','foot','upper','fore','hand','thigh.L','shin.L','foot.L','upper.L','fore.L','hand.L'])P[n]=part(type+'.'+n);
+  const torso=P.torso,pel=P.pelvis;in_.add(pel,torso,P.thigh,P.shin,P.foot,P['thigh.L'],P['shin.L'],P['foot.L']);torso.add(P.head,P.upper,P.fore,P.hand,P['upper.L'],P['fore.L'],P['hand.L']);P.head.position.set(0,.625,-.012);
+  const kit=f=>{const id=type+kn++;if(!KC[id]){const k=new Kit();use(base);f(k);KC[id]=k.geo()}return inst(KC[id],null,true,metal)};
+  const aimer=new T.Group();aimer.position.set(0,.43,0);torso.add(aimer);const guns=['.gun','.harp'].map((n,i)=>{const m=part(type+n);m.scale.setScalar(BU?.76:.72);m.visible=!i;aimer.add(m);return m});
+  const blade=part(type+'.blade');blade.scale.setScalar(.84);torso.add(blade);const slung=part(type+'.blade');slung.scale.setScalar(.84);slung.position.set(.3,.62,.4);slung.rotation.set(-.05,0,-.6);torso.add(slung);const shield=BU?kit(k=>tidegate(k,0,0,0)):null;if(shield){shield.scale.setScalar(.8);torso.add(shield)}
+  if(base=='mender'&&!LK){const l=kit(k=>{const W=PAL.mender;k.cyl(.12,.14,.035,0,0,0,W.brass,0,0,0,20);k.cyl(.085,.085,.21,0,.125,0,'#ffb545',0,0,0,20,true);k.cyl(.035,.05,.16,0,.12,0,'#fff2cc',0,0,0,12,true);for(let i=0;i<8;i++){const a=i*Math.PI/4;k.cyl(.006,.006,.23,Math.sin(a)*.104,.125,Math.cos(a)*.104,W.brass,0,0,0,6)}k.tor(.106,.006,0,.125,0,W.brass,Math.PI/2);k.lathe([[.135,0],[.125,.02],[.065,.07],[.025,.1],[0,.102]],0,.24,0,W.brass,{seg:20});k.tor(.03,.007,0,.37,0,W.brass)});l.position.set(0,.5,.25);torso.add(l)}
+  if(LK){const G_=LK.paint.glow,h=kit(k=>{k.lay=5; // head pieces tell the peoples apart at a glance
+    if(type=='goblin'){for(const s of[-1,1]){k.cyl(0,.05,.34,s*.24,.1,.03,sk,0,0,-s*1.25,4);k.cyl(0,.03,.16,s*.1,.3,-.02,LK.paint.bone,0,0,-s*.3,5)}k.box(.05,.035,.02,-.06,.07,-.15,G_,0,0,0,true);k.box(.05,.035,.02,.06,.07,-.15,G_,0,0,0,true);k.cyl(0,.035,.12,0,-.02,-.17,sk,-1.9,0,0,5)}
+    else if(type=='elf'){for(const s of[-1,1]){k.cyl(0,.035,.3,s*.15,.16,.07,sk,-.55,0,-s*.5,4);k.hose2([[s*.07,.2,-.02],[s*.16,.38,.02],[s*.13,.56,.1]],.014,LK.paint.trim);k.hose2([[s*.15,.36,.02],[s*.25,.44,.03]],.01,LK.paint.trim)}k.sph(.028,0,.2,-.13,G_,1,1,1,true)}
+    else if(type=='gnome'){k.lay=4;k.cyl(0,.2,.5,0,.36,.03,LK.paint.cloth,.14,0,0,12);k.cyl(.21,.21,.05,0,.13,.01,LK.paint.cloth,0,0,0,12);k.lay=5;k.cyl(.13,0,.3,0,-.14,-.12,'#efe9d8',.28,0,0,7);k.sph(.04,0,.02,-.17,sk);for(const s of[-1,1])k.cyl(.035,.035,.03,s*.06,.07,-.15,G_,Math.PI/2,0,0,10,true)}
+    else if(type=='iron'){k.lay=2;k.cyl(.012,.012,.3,.1,.34,.04,LK.paint.iron,0,0,0,5);k.sph(.03,.1,.5,.04,G_,1,1,1,true);k.box(.2,.035,.02,0,.07,-.155,G_,0,0,0,true);for(const s of[-1,1])k.cyl(.05,.05,.1,s*.17,.05,0,LK.paint.iron,0,0,Math.PI/2,8)}
+    else{for(const s of[-1,1]){k.cyl(0,.035,.3,s*.1,.3,-.02,LK.paint.bone,.25,0,-s*.5,5);k.cyl(0,.03,.2,s*.19,.22,.02,LK.paint.bone,.1,0,-s*.9,5)}k.box(.16,.03,.02,0,.07,-.155,G_,0,0,0,true)}});P.head.add(h);
+    if(type=='goblin'||type=='gnome'){const pk=kit(k=>{k.lay=3;k.bev(.3,.34,.2,0,.3,.33,LK.paint.leather,0,0,0,.04);k.lay=2;k.cyl(.03,.03,.5,.12,.42,.34,LK.paint.iron,0,0,.3,6);k.tor(.07,.02,.12,.68,.34,LK.paint.trim,0,0,0);if(type=='gnome'){k.cyl(.04,.05,.3,-.1,.5,.36,LK.paint.steel,0,0,0,8);k.sph(.035,-.1,.67,.36,G_,1,1,1,true)}});torso.add(pk)}}
+  Object.assign(g,{torso,head:P.head,guns,aimer,blade,slung});g.cape=plain?null:BU?new Cloth(scene,torso,S,PAINT.bulwark.cloth,1.2,.24,.46):type=='shade'?new Cloth(scene,torso,S,PAINT.shade.cloth,.95,.23,.42):null;
+  g.show=v=>{root.visible=v;if(g.cape){g.cape.m.visible=v;if(!v)g.cape.fresh=true}};
+  g.muzzle=(i,out)=>guns[i].localToWorld(out.set(0,.03,i?-2:{bulwark:-1.56,breaker:-1.14,shade:-1.98,mender:-1.38}[base]));g.jet=(s,out)=>torso.localToWorld(out.set(s*(base=='breaker'?.165:.135),.08,.265));
+  const st={fly:0,air:0,sw:0,tw:0,lean:0,roll:0,mx:0,mz:-1,am:0,land:0};const F=v3(0,0,-1),kp=v3(),ft=v3(),hip=v3(),wr=v3(),sh=v3(),tg=v3(),bd=v3();
+  // o: dt,t,phase,speed,mx,mz (local direction), pitch, ground, fly, vy, run, land, gun, melee(0..1 or -1), side, block, reload, kick, calm (title pose)
+  g.animate=o=>{const dt=o.dt,k=(a,q,r)=>damp(a,q,r,dt);const sp=o.speed||0,am=st.am=k(st.am,o.ground&&!o.fly?clamp(sp/6.5):0,12);st.fly=k(st.fly,o.fly?1:0,6);st.air=k(st.air,!o.ground&&!o.fly?1:0,10);st.sw=k(st.sw,o.gun==2||o.melee>=0?1:0,18);if(sp>.5){st.mx=k(st.mx,o.mx,10);st.mz=k(st.mz,o.mz,10)}const run=o.run?1:0,fl=st.fly,br=Math.sin(o.t*1.35);
+    st.lean=k(st.lean,run*.3+am*.05,8);const fs=clamp(sp/26);tilt.rotation.x=k(tilt.rotation.x,fl*(-.18-1.0*fs*(o.mz<-.3?1:-.45)+(o.pitch||0)*.75*fs),6);tilt.rotation.z=k(tilt.rotation.z,fl*(-(o.mx||0)*.5*clamp(sp/12)+(o.turn||0)*.55),5);
+    const ph=o.phase||0,bob=-Math.abs(Math.cos(ph))*.045*am+.02*am,cr=(o.land||0)*.32+run*am*.07+(o.calm?.0:.035)*(1-fl);const base=AN+L1+L2+.06-.012-cr+bob;pel.position.set(Math.sin(ph)*.018*am,base+fl*.02,0);const ty=st.mx*.45*am*(st.mz>.2?-1:1);pel.rotation.set(-st.lean*.35,-ty*.8+Math.cos(ph)*.12*am,Math.sin(ph)*.035*am,'YXZ');
+    const tw=mix(-.42,-.12,st.sw)*(1-run*.6*(1-(o.aim||0)))*(o.calm&&o.gun==2?.4:1);torso.position.set(pel.position.x,pel.position.y+.095+br*.003,0).add(X.set(0,0,-.03*st.lean));let mq=o.melee>=0?o.melee:-1,e=mq*mq*(3-2*mq),env=mq>=0?Math.sin(Math.min(1,mq*1.2)*Math.PI):0;
+    torso.rotation.set(-st.lean*.75+(o.pitch||0)*.38*(1-fl*.4)+br*.008-(o.land||0)*.35-env*.12,tw-Math.cos(ph)*.09*am+(o.side||1)*mix(.75,-.75,e)*env,-Math.sin(ph)*.025*am,'YXZ');
+    P.head.rotation.set((o.pitch||0)*.5+st.lean*.55-fl*tilt.rotation.x*.75-.02,-torso.rotation.y*.92+(o.look||0),0,'YXZ');
+    // legs
+    [-1,1].forEach((s,i)=>{const L=i?'':'.L',a=P['thigh'+L],c=P['shin'+L],f=P['foot'+L],w=ph+(i?Math.PI:0),A=mix(.27,.5,run)*am,co=Math.cos(w),si=Math.sin(w),lift=Math.max(0,-si);hip.set(s*.118*b,-.055,0).applyEuler(pel.rotation).add(pel.position);const st0=(o.calm?.21:.15)*b;
+      ft.set(s*st0*(1-am*.35)+st.mx*co*A,AN+lift*(.13+.17*run)*am,(o.calm?(i?-.15:.12):(i?.1:-.1)*(1-am))+st.mz*co*A);let pit=0,yaw=-s*(o.calm?.34:.2)*(1-am*.8);const bw=st.mz>.3?-1:1;pit=bw*(clamp(-co)*.75*lift+clamp(-co,0,1)*.22-clamp(co)*.28)*am;
+      if(st.air>.01){X.set(hip.x+s*.03,hip.y-(i?.62:.8),i?-.22:.14);ft.lerp(X,st.air);pit=mix(pit,.5,st.air)}if(fl>.01){const sway=Math.sin(o.t*1.9+i*1.3)*.02;X.set(hip.x+s*.02,hip.y-(i?.8:.87)+sway,.12+(i?-.06:.05)+fs*.12);ft.lerp(X,fl);pit=mix(pit,.75+fs*.3,fl)}
+      kp.set(s*.16+st.mx*.1,.05,-1);F.set(-Math.sin(yaw)*0+s*.12,0,-1);const e=reach(a,c,hip,ft,L1,L2,kp,F);f.position.copy(e);f.rotation.set(pit,yaw,0,'YXZ')});
+    // weapons and arms, in torso space
+    const sw=st.sw>.5,shR=v3(.262*b,.475,.005),shL=v3(-.262*b,.475,.005);aimer.visible=!sw;blade.visible=sw;slung.visible=!sw;if(shield)shield.visible=sw;P.head.visible=true;
+    const arm=(L,sp0,wrist,pole,front)=>{const e=reach(P['upper'+L],P['fore'+L],sp0,wrist,A1,A2,pole,front);const h=P['hand'+L];h.position.copy(e);return h};
+    if(!sw){const rl=o.reload>0?Math.sin(o.reload*Math.PI):0,rn=run*(1-(o.aim||0))*(1-fl);aimer.rotation.set((o.pitch||0)*(.62+fl*.2)-rn*.35+(o.kick||0)*.08+st.lean*.7-rl*.45-(fl*tilt.rotation.x*.8)-(o.calm?.62:0),-torso.rotation.y+rn*.6+(o.calm?.75:0),rl*.35,'YXZ');const gi=o.gun==1?1:0,gn=guns[gi];guns.forEach((q,i)=>q.visible=i==gi);gn.position.set(.085,-.035-(o.aim?0:.03),-.27+(o.kick||0)*.05);gn.rotation.x=0;aimer.updateMatrix();gn.updateMatrix();
+      M4.multiplyMatrices(aimer.matrix,gn.matrix);const mg=M4.clone(),gr=v3(0,-.25,.235).applyMatrix4(mg),fg=v3(0,-.13-rl*.1,(base=='shade'?-.5:-.34)+rl*.25).applyMatrix4(mg),fw=v3(0,0,-1).transformDirection(mg),up=v3(0,1,0).transformDirection(mg);
+      wr.copy(gr).addScaledVector(fw,-.06).addScaledVector(up,.035);let h=arm('',shR,wr,v3(.75,-.7,.35),fw);aim(h,v3().copy(gr).sub(P.hand.position),fw.clone().add(up.clone().multiplyScalar(.2)));wr.copy(fg).addScaledVector(up,-.055).add(v3(-.03,0,.03));h=arm('.L',shL,wr,v3(-.7,-.8,.1),fw);aim(h,v3().copy(fg).sub(P['hand.L'].position),up)}
+    else{const s=o.side||1,B=o.block||0;let hp,bdv;const cm=o.calm?1:0;hp=v3(.4,-.02+cm*.0,-.2+Math.cos(ph)*.1*am);bdv=cm?v3(.02,-1,-.1):v3(.12,-.82,.5+run*.3);if(fl>.01){hp.lerp(v3(.42,.05,.05),fl);bdv.lerp(v3(.1,-.6,.9),fl)}
+      if(B>.01){hp.lerp(v3(.12,.5,-.38),B);bdv.lerp(v3(-.95,.45,-.1),B)}
+      if(env>0||mq>=0){const q=e,bz=(a,b_,c)=>v3().copy(a).multiplyScalar((1-q)**2).addScaledVector(b_,2*q*(1-q)).addScaledVector(c,q*q);const h1=bz(v3(s*.34+.06,.66,-.1),v3(s*.1,.62,-.75),v3(-s*.32+.06,.16,-.3)),d1=bz(v3(s*.6,.75,.7),v3(s*.35,.35,-1.9),v3(-s*.95,-.55,-.1));const w=Math.min(1,env*2.2);hp.lerp(h1,w);bdv.lerp(d1,w)}
+      bdv.normalize();blade.position.copy(hp);Q1.setFromUnitVectors(DN,bdv);if(mq<0||1)blade.quaternion.copy(Q1);
+      wr.copy(hp).addScaledVector(bdv,-.0);D.subVectors(shR,hp).normalize();wr.addScaledVector(D,.075);let h=arm('',shR,wr,v3(.9,-.35,.5),v3(0,0,-1).addScaledVector(bdv,-.3));const fr=v3().crossVectors(bdv,D).normalize();aim(h,v3().copy(hp).sub(P.hand.position),bdv.clone().negate().add(v3(0,0,-.6)));
+      if(shield){const sp_=v3(-.42,mix(.12,.3,B),mix(-.3,-.46,B));sp_.z+=env*.18;sp_.x-=env*.1;shield.position.copy(sp_);shield.rotation.set(0,mix(.55,.1,B)-.42*0,0);h=arm('.L',shL,v3(sp_.x+.06,sp_.y+.05,sp_.z+.11),v3(-.8,-.6,.3),v3(0,0,-1));h.quaternion.copy(P['fore.L'].quaternion)}
+      else{const two=clamp(env*2+B);wr.set(-.36,-.03,-.05-Math.cos(ph)*.12*am).lerp(v3(-.42,.02,.05),fl);if(two>0)wr.lerp(v3().copy(hp).addScaledVector(bdv,-.17).add(v3(-.05,0,.04)),two);h=arm('.L',shL,wr,v3(-.9,-.3,.5),v3(0,0,-1));h.quaternion.copy(P['fore.L'].quaternion)}}
+    root.updateMatrixWorld(true);g.cape?.step(dt,o.t,.6+clamp(sp/20)*1.4)};
+  g.show(false);return g}
+export const makePart=part;
+// ---- demons of the warp: one sculpted beast, reshaped and dressed four ways
+const FK={};
+export function fiend(kind){const F=FIENDS[kind],o=new T.Group(),b=part(kind+'.body'),w1=part(kind+'.wing'),w2=part(kind+'.wing'),G_=F.paint.glow,W=F.paint;b.scale.set(...F.body);w1.scale.setScalar(F.wing);w2.scale.set(-F.wing,F.wing,F.wing);w1.position.set(.3,.25,-.3);w2.position.set(-.3,.25,-.3);
+  if(!FK[kind]){const k=new Kit();k.lay=5;
+    if(kind=='dread'){for(let i=0;i<7;i++){const a=i*.9,r=.16+i%3*.09;k.sph(.045+i%2*.02,Math.sin(a)*r,.34+Math.cos(a*1.7)*.24,-.52-Math.cos(a)*.05,G_,1,1,1,true)}for(let i=0;i<6;i++){const s=i%2?1:-1,q=(i>>1)-1;k.cyl(0,.05,1.5,s*(.3+q*.06),-1.1,q*.3,W.bone,q*.18,0,s*.22,5)}for(let i=0;i<5;i++)k.cyl(0,.05,.5,0,.95-i*.04,.1+i*.2,W.dark,-.9,0,0,4)}
+    else if(kind=='sorrow'){k.lay=4;k.lathe([[.95,0],[1.1,-.5],[.9,-1.2],[.55,-1.9],[.15,-2.3]],0,.1,0,W.steel,{seg:9});k.lay=5;k.tor(.62,.045,0,1.25,0,W.trim,Math.PI/2,0,0,4.4);for(let i=0;i<6;i++){const a=i*1.05;k.sph(.07,Math.sin(a)*.7,-1.5-i%3*.35,Math.cos(a)*.7,G_,1,1.8,1,true)}for(const s of[-1,1])k.sph(.07,s*.2,.32,-.6,G_,1,.5,1,true)}
+    else if(kind=='envy'){k.sph(.24,0,.25,-.7,G_,1,1,.6,true);k.sph(.09,0,.25,-.86,W.dark);for(let i=0;i<8;i++){const a=i*.785,x=Math.sin(a)*.5,y=.1+Math.cos(a)*.5;k.hose2([[x*.8,y*.8,-.2],[x*1.5,y*1.5,-.7],[x*1.25,y*1.25,-1.35]],.05,i%2?W.steel:W.lite);for(const d of[-.12,0,.12])k.cyl(0,.022,.2,x*1.25+d*Math.cos(a),y*1.25-d*Math.sin(a),-1.45,W.bone,-1.57,0,0,4)}for(let i=0;i<4;i++)k.cyl(0,.07,.4,0,.9,.1+i*.3,W.trim,-.5,0,0,4)}
+    else{for(let i=0;i<7;i++){const a=i*.898;k.cyl(0,.07,i%2?.5:.34,Math.sin(a)*.36,1.12+(i%2?.08:0),Math.cos(a)*.36-.05,W.trim,Math.cos(a)*.25,0,-Math.sin(a)*.25,4)}k.tor(.37,.05,0,.92,-.05,W.trim,Math.PI/2);k.sph(.14,0,.2,-.62,G_,1,1,.6,true);for(const s of[-1,1]){k.hose2([[s*.3,.7,-.3],[s*.75,1.05,-.5],[s*.6,1.5,-.9]],.06,W.bone);k.sph(.05,s*.2,.5,-.62,G_,1,1,1,true)}for(let i=0;i<5;i++)k.cyl(.012,.012,.9,(i-2)*.16,-.75,-.4,W.trim,.2,0,(i-2)*.1,4)}
+    FK[kind]=k.geo()}
+  const x=inst(FK[kind],null,true,metal);o.add(b,w1,w2,x);return{o,b,w1,w2,x,kind}}
+export function hands(type){return{gun:()=>part(type+'.gun'),harp:()=>part(type+'.harp'),blade:()=>part(type+'.blade'),hand:()=>part(type+'.hand'),handL:()=>part(type+'.hand.L'),fore:()=>part(type+'.fore'),foreL:()=>part(type+'.fore.L')}}
+// ---- machines
+const rot=(()=>{let g;return()=>{if(!g){const k=new Kit();k.tor(.62,.035,0,0,0,C.iron,Math.PI/2);for(let i=0;i<4;i++)k.box(1.2,.012,.1,0,0,0,C.iron2,.12,i*.785);k.cyl(.07,.09,.1,0,0,0,C.iron);g=k.geo()}return inst(g,null,true,metal)}})();
+const LEG={crab:{L1:.62,L2:.98,r:1.28,h:.24},walker:{L1:1.15,L2:1.56,r:1.42,h:.42}};
+export function machine(type){const o=new T.Group(),n=type=='walker'?'walk':type;o.b=part(n+'.body');o.add(o.b);if(type=='drone'){o.spin=rot();o.spin.position.set(0,.44,.05);o.b.add(o.spin);o.animate=(f,dt)=>{o.spin.rotation.y+=dt*30;o.b.rotation.x=damp(o.b.rotation.x,clamp(Math.hypot(f.v.x,f.v.z)*-.04,-.4,0),4,dt)};return o}
+  const c=LEG[type],W=type=='walker',by=W?2.55:0;o.b.position.y=by;const legs=[];const N=W?4:6;for(let i=0;i<N;i++){const s=i%2?1:-1,r=i>>1,h=W?v3(s*.24,-.6,r?.24:-.24):v3(s*(.52-.02*r),.56,-.3+r*.42),a=W?Math.atan2(s,r?.8:-.8):Math.atan2(s,(r-1)*.75+.12);const f=v3(Math.sin(a)*c.r,W?.06:0,Math.cos(a)*c.r+(W?0:.12)),A=part(n+'.leg1'),B=part(n+'.leg2');o.add(A,B);legs.push({h,f,A,B,p:(i%2^r%2)?Math.PI:0,a})}
+  const hp=v3(),t=v3();o.animate=(q,dt)=>{q.g=(q.g||0);const sp=Math.hypot(q.v.x,q.v.z),m=clamp(sp/2.5),cy=Math.cos(q.yaw),sy=Math.sin(q.yaw),lx=(q.v.x*cy-q.v.z*sy)/(sp||1),lz=(q.v.x*sy+q.v.z*cy)/(sp||1),A=W?.62:.34;o.b.rotation.set(Math.sin(q.g)*.02*m,0,Math.cos(q.g*.5)*.03*m);const dy=o.b.position.y;
+    for(const l of legs){const w=q.g+l.p,c_=Math.cos(w),s_=Math.sin(w);hp.copy(l.h).applyEuler(o.b.rotation);hp.y+=dy;t.copy(l.f);t.x+=lx*c_*A*m;t.z+=lz*c_*A*m;t.y+=Math.max(0,-s_)*c.h*m;kpole.set(Math.sin(l.a)*.55,1.4,Math.cos(l.a)*.55);const e=reach(l.A,l.B,hp,t,c.L1,c.L2,kpole,fr.set(Math.sin(l.a),0.01,Math.cos(l.a)));if(W){}}};const kpole=v3(),fr=v3();return o}
